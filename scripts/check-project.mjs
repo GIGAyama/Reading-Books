@@ -11,6 +11,7 @@
  *   D. 表示             dvh / safe-area / clamp / 印刷 / reduced-motion
  *   E. PWA              manifest の絶対パス・アイコン・SW の作法・APP_VERSION
  *   F. 性能             1ファイルの大きさ・初回に読む JS の量・画像の重さ
+ *   L. 規約のページ     privacy.html / terms.html の リンク先・書いてある 送り先
  *
  * 検査を ゆるめる のではなく、事情があるものは quality.config.json の
  * securityExceptions / notApplicable に理由を書いて明示的に許可する。
@@ -307,6 +308,15 @@ sw.split('\n').some((l) => /localStorage/.test(l) && !/^\s*[*/]/.test(l))
   ? ok('E6', 'sw がキャッシュ前に Content-Encoding を落としている')
   : warn('E6', 'sw が Content-Encoding を落としていない（圏外で起動しなくなる原因）');
 
+/* E8 ほかの ページで アプリ本体の 控えを 上書きしていないか。
+   ひらいた ページを なんでも './index.html' の 名前で しまうと、
+   プライバシーのページを 1回 ひらいただけで、圏外で ひらく アプリが
+   そのページに すりかわる（2027-01-01 まで 実際に そうなっていた）。
+   本当に すりかわらないかは tests/browser.test.mjs が サーバーを 止めて 見る。 */
+/(?:cacheSafely|\.put)\(\s*(?:\w+\s*,\s*)?['"]\.\/(?:index\.html)?['"]/.test(stripComments(sw))
+  ? fail('E8', 'sw が どの ページも アプリ本体（index.html）の 名前で しまっている')
+  : ok('E8', 'sw が ページを それぞれの 名前で しまっている');
+
 /あたらしい|新しいバージョン|SKIP_WAITING/.test(sources.map(read).join('\n'))
   ? ok('E7', '更新通知のしくみがある')
   : fail('E7', '更新通知がない');
@@ -351,6 +361,68 @@ const firstLoadBytes = firstLoad.reduce((a, p) => a + size(p), 0);
 firstLoadBytes > L.firstLoadScriptBytes
   ? fail('F3', '初回に読む JS が 300KB を超えている', kb(firstLoadBytes))
   : ok('F3', '初回に読む JS', `${kb(firstLoadBytes)}（${firstLoad.join(', ')}）`);
+
+/* ============================================================
+   L. 規約のページ
+   ------------------------------------------------------------
+   アプリの いちばん下の「利用規約」「プライバシー」は、正本の部品
+   giga-app-links.js が この 2つの 名前で リンクを はる。
+   ファイルが 無いと、そのリンクが 行き止まりになる。
+
+   書いてあることが 本当かどうかは、ほとんど 人が 読んで 確かめるしかない。
+   ただ「外へ 送る 相手」だけは index.html の connect-src と
+   つき合わせられるので、ここで 見る。ずれると 学校へ
+   うその 説明を することになる。
+   ============================================================ */
+const host = has('CNAME') ? read('CNAME').trim() : '';
+for (const [page, other] of [['privacy.html', 'terms.html'], ['terms.html', 'privacy.html']]) {
+  if (!has(page)) { fail('L1', `${page} がない（アプリの下の リンクが 行き止まりになる）`); continue; }
+  const text = read(page).replace(/<!--[\s\S]*?-->/g, ' ');
+  const bad = [];
+
+  // 読むだけの ページなので、プログラムは 置かない・うごかせない 形にしておく
+  const csp = (text.match(/http-equiv=["']Content-Security-Policy["'][^>]*content="([^"]*)"/i) || [])[1] || '';
+  if (!/default-src 'none'/.test(csp) || /script-src/.test(csp)) bad.push("CSP が default-src 'none' でない");
+  if (/<script\b|<style\b|\sstyle=|\son[a-z]+=/i.test(text)) bad.push('script か 直書きの style がある（CSP で 動かない）');
+  if (!/<html lang="ja">/.test(text) || !/viewport-fit=cover/.test(text)) bad.push('lang か viewport が 足りない');
+
+  // 行き先。アプリに もどれること・もう1枚に 行けること・連絡先が あること
+  const hrefs = [...text.matchAll(/<a\b[^>]*\shref="([^"]*)"/g)].map((m) => m[1]);
+  if (!hrefs.includes('./')) bad.push('アプリに もどる リンクが ない');
+  if (!hrefs.includes(other)) bad.push(`${other} への リンクが ない`);
+  if (!hrefs.includes('https://giga-school.com/#contact')) bad.push('お問い合わせへの リンクが ない');
+  for (const h of hrefs.filter((v) => !/^(https?:|#|\.\/$)/.test(v))) {
+    if (!has(h.split(/[?#]/)[0])) bad.push(`リンク先が ない: ${h}`);
+  }
+
+  // 「最終更新」の 見える 日付と、機械が 読む 日付が おなじか
+  const t = text.match(/<time datetime="(\d{4})-(\d{2})-(\d{2})">(\d+)年(\d+)月(\d+)日<\/time>/);
+  if (!t) bad.push('最終更新の 日付が ない');
+  else if (+t[1] !== +t[4] || +t[2] !== +t[5] || +t[3] !== +t[6]) bad.push(`最終更新の 日付が 2とおりある: ${t[0]}`);
+
+  if (host && !text.includes(host)) bad.push(`置き場所（${host}）が 書かれていない`);
+
+  bad.length ? fail('L1', `${page} に 直すところがある`, bad.join(' / '))
+             : ok('L1', `${page} の 形と リンク先`, `リンク ${hrefs.length}本`);
+}
+if (has('privacy.html') && cspMatch) {
+  const csp = cspMatch[1].replace(/\s+/g, ' ');
+  const hostsOf = (name) => ((csp.match(new RegExp(name + '\\s+([^;]+)')) || [])[1] || '')
+    .split(' ').filter((v) => /^https:/.test(v)).map((v) => new URL(v).host);
+  const text = read('privacy.html').replace(/<!--[\s\S]*?-->/g, ' ');
+  const real = hostsOf('connect-src');
+  const told = [...text.matchAll(/<td data-label="通信する相手のアドレス">([^<]*)<\/td>/g)].map((m) => m[1].trim());
+  const hidden = real.filter((h) => !told.includes(h));
+  const stale = told.filter((h) => !real.includes(h));
+  const frames = hostsOf('frame-src').filter((h) => !text.includes(h));
+  if (hidden.length || frames.length) fail('L2', 'privacy.html に 書いていない 通信先がある', [...hidden, ...frames].join(' '));
+  else if (stale.length) fail('L2', 'privacy.html に、もう つかっていない 通信先がある', stale.join(' '));
+  else ok('L2', 'privacy.html の 送り先が CSP と おなじ', told.join(' '));
+}
+for (const f of ['./privacy.html', './terms.html', './css/legal.css']) {
+  sw.includes(`'${f}'`) ? ok('L3', `sw が ${f} を 先読みしている`)
+                        : fail('L3', `sw の 先読みに ${f} がない（直しても 端末に とどかない）`);
+}
 
 /* ============================================================
    結果

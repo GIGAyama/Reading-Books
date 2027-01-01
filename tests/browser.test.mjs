@@ -14,7 +14,9 @@
  *   5. 印刷シートが A4 で組み立てられるか
  *   6. maskable アイコンの絵が 中央80%（セーフゾーン）に収まっているか
  *   7. サーバーを本当に止めても アプリが起動するか  ← いちばん大事
+ *      （ほかの ページを ひらいた あとでも、アプリ本体が すりかわらないか も見る）
  *   8. manifest の id/scope/start_url が公開の置き場所から始まる絶対パスか
+ *   9. 規約のページ（privacy.html / terms.html）が、はみ出さず・読めて・押せるか
  *
  * 7 は、以前「Content-Encoding を落とさずにキャッシュしていたせいで
  * 圏外だと まっ白なエラー画面になる」不具合があったところ。
@@ -207,8 +209,7 @@ for (const [w, h, label] of [
    プレースホルダは疑似要素、からっぽの表示は記録0件のときだけ出るので、
    ふつうに要素を走査するだけでは 見つけられない。
    ============================================================ */
-{
-  const MEASURE = () => {
+const MEASURE = (scope) => {
     const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
     const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
     const parse = (s) => { const m = s.match(/[\d.]+/g); return m ? m.slice(0, 4).map(Number) : null; };
@@ -233,7 +234,7 @@ for (const [w, h, label] of [
       if (r < need) out.push({ label, fg: hex(c), bg: hex(bg), px: Math.round(px), ratio: +r.toFixed(2), need });
     };
     // ふつうの文字
-    document.querySelectorAll('.screen.is-active *, .app-header *, .app-nav *').forEach((el) => {
+    document.querySelectorAll(scope).forEach((el) => {
       if (!el.offsetParent && getComputedStyle(el).position !== 'fixed') return;
       const t = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join('').trim();
       if (!t) return;
@@ -255,8 +256,10 @@ for (const [w, h, label] of [
         parseFloat(cs.fontSize), parseInt(cs.fontWeight, 10) >= 700);
     });
     return out;
-  };
+};
+const APP_SCOPE = '.screen.is-active *, .app-header *, .app-nav *';
 
+{
   const ctx = await browser.newContext({ viewport: { width: 375, height: 667 } });
   const { page } = await newPage(ctx);
   const bad = [];
@@ -271,7 +274,7 @@ for (const [w, h, label] of [
     for (const tab of ['home', 'list', 'stamp', 'data']) {
       await page.click(`.nav-tab[data-tab="${tab}"]`);
       await page.waitForTimeout(350);
-      (await page.evaluate(MEASURE)).forEach((x) => bad.push(x));
+      (await page.evaluate(MEASURE, APP_SCOPE)).forEach((x) => bad.push(x));
     }
   }
   const uniq = [...new Map(bad.map((b) => [b.label + b.fg + b.bg, b])).values()];
@@ -301,6 +304,43 @@ for (const [w, h, label] of [
     '印刷シートが組み立てられ、画面用の要素は出ない',
     `display=${sheet.display} 行数=${sheet.rows} .app=${sheet.app}`);
   await ctx.close();
+}
+
+/* ============================================================
+   5.5 規約のページ（privacy.html / terms.html）
+   ------------------------------------------------------------
+   アプリの いちばん下の リンクから ひらく、読むだけの 2まい。
+   先生が スマートフォンで 読むことも、紙に 刷って 提出することもある。
+   ============================================================ */
+for (const [file, title] of [['privacy.html', 'プライバシーポリシー'], ['terms.html', '利用規約']]) {
+  const bad = [];
+  for (const [w, h] of [[320, 568], [375, 667], [810, 1080], [1366, 768]]) {
+    for (const colorScheme of ['light', 'dark']) {
+      const at = `${w}px ${colorScheme}`;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme });
+      const { page, errs } = await newPage(ctx);
+      const outside = [];
+      page.on('request', (r) => { if (!r.url().startsWith(server.url)) outside.push(r.url()); });
+      await page.goto(server.url + file, { waitUntil: 'networkidle' });
+      const r = await page.evaluate(() => ({
+        h1: document.querySelector('h1')?.textContent,
+        over: document.documentElement.scrollWidth - window.innerWidth,
+        small: [...document.querySelectorAll('.lg-btn')].map((b) => b.getBoundingClientRect())
+          .filter((b) => b.height < 43.5 || b.width < 43.5).length,
+        home: [...document.querySelectorAll('a[href="./"]')].length
+      }));
+      if (r.h1 !== title) bad.push(`${at}: 見出しが「${r.h1}」`);
+      if (r.over > 1) bad.push(`${at}: 横に ${r.over}px はみ出す`);
+      if (r.small) bad.push(`${at}: 44px より 小さい ボタンが ${r.small}こ`);
+      if (r.home < 2) bad.push(`${at}: アプリに もどる リンクが 上と下に ない`);
+      (await page.evaluate(MEASURE, 'body *')).forEach((c) =>
+        bad.push(`${at}: 読みにくい ${c.ratio}(要${c.need}) ${c.fg} on ${c.bg} ${c.label}`));
+      errs.forEach((e) => bad.push(`${at}: ${e}`));
+      outside.forEach((u) => bad.push(`${at}: 外へ 通信した ${u}`));
+      await ctx.close();
+    }
+  }
+  check(bad.length === 0, `${file} が はみ出さず・読めて・押せて・外へ 通信しない`, bad.slice(0, 5).join(' / '));
 }
 
 /* ============================================================
@@ -371,6 +411,19 @@ for (const [w, h, label] of [
     .catch(() => {});
   await page.waitForTimeout(1500);
 
+  /* 圏外に なる まえに、アプリいがいの ページも ひらいておく。
+     前は、ひらいた ページを なんでも アプリ本体の 名前で しまっていたので、
+     これだけで 圏外の アプリが プライバシーのページに すりかわっていた。
+     records-export.html は 学習ポータルが iframe で ひらく 受け渡し口、
+     絵は「ページ」として じかに ひらかれることもある もの。 */
+  const others = ['privacy.html', 'terms.html', 'records-export.html', 'icons/icon-512.png'];
+  for (const file of others) {
+    const p = await ctx.newPage();
+    await p.goto(server.url + file, { waitUntil: 'load' });
+    await p.waitForTimeout(300);
+    await p.close();
+  }
+
   await server.stop();                      // ← 圏外と同じ状態にする
 
   const p2 = await ctx.newPage();
@@ -380,7 +433,19 @@ for (const [w, h, label] of [
     title: document.querySelector('#app-title')?.innerText?.trim() || null,
     screen: document.querySelector('.screen.is-active')?.getAttribute('aria-label') || null
   })).catch(() => ({}));
-  check(!!shown.title, 'サーバーを止めてもアプリが起動する', JSON.stringify(shown));
+  check(!!shown.title, 'サーバーを止めてもアプリが起動する（ほかの ページを ひらいた あとでも）', JSON.stringify(shown));
+
+  // 規約のページも、圏外で 自分の ページが 出るか（アプリや まっ白に ならないか）
+  for (const [file, title] of [['privacy.html', 'プライバシーポリシー'], ['terms.html', '利用規約']]) {
+    const p = await ctx.newPage();
+    await p.goto(server.url + file, { waitUntil: 'domcontentloaded' }).catch(() => {});
+    const seen = await p.evaluate(() => ({
+      h1: document.querySelector('h1')?.textContent || null,
+      styled: getComputedStyle(document.querySelector('.lg-btn') || document.body).minHeight
+    })).catch(() => ({}));
+    check(seen.h1 === title && seen.styled === '48px', `サーバーを止めても ${file} が 読める`, JSON.stringify(seen));
+    await p.close();
+  }
   await ctx.close();
 }
 
