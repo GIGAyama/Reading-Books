@@ -13,7 +13,7 @@
 
 const CACHE_PREFIX = 'reading-books-';
 // APP_VERSION は tools/build-sw.mjs が先読み対象の中身から自動生成する。手で書き換えない。
-const APP_VERSION = 'vdb1af98e'; /* __APP_VERSION__ */
+const APP_VERSION = 'vfaf1c7ad'; /* __APP_VERSION__ */
 const CACHE_STATIC = CACHE_PREFIX + 'static-' + APP_VERSION;
 const CACHE_RUNTIME = CACHE_PREFIX + 'runtime-v1';
 
@@ -29,8 +29,11 @@ const PRECACHE_URLS = [
   './',
   './index.html',
   './offline.html',
+  './privacy.html',
+  './terms.html',
   './css/style.css',
   './css/offline.css',
+  './css/legal.css',
   './js/pwa-early.js',
   './js/app.js',
   './js/offline.js',
@@ -56,6 +59,27 @@ const BYPASS_HOSTS = [
   'www.googleapis.com',
   'ndlsearch.ndl.go.jp'
 ];
+
+/* ---- ひらいた ページを、どの 名前で しまうか ----
+ *
+ * 【なぜ必要か】
+ * 前は、ページ遷移の 返事を ぜんぶ './index.html' の 名前で しまっていた。
+ * すると、プライバシーのページや 記録の 受け渡し口（records-export.html）を
+ * 1回 ひらいただけで、しまってあった アプリ本体が そのページに すりかわる。
+ * つぎに 圏外で ひらくと、アプリの かわりに そのページが 出ていた。
+ *
+ * そこで、しまうのは 上の 一覧に ある ページだけにして、
+ * それぞれ 自分の 名前で しまう。一覧に 無い ページは しまわない。
+ * （いちばん上の './' と './index.html' は おなじ アプリ本体なので、
+ *   名前は './index.html' の ほうに そろえる） */
+const HOME_PATH = new URL('./', self.location.href).pathname;   // 専用ドメインなら '/'
+
+/** この アドレスの ページを しまう ときの 名前。しまわない ページなら null */
+function pageKeyOf(url) {
+  if (!url.pathname.startsWith(HOME_PATH)) return null;
+  const key = './' + (url.pathname.slice(HOME_PATH.length) || 'index.html');
+  return PRECACHE_URLS.includes(key) ? key : null;
+}
 
 /* Web フォントは stale-while-revalidate で持っておく */
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
@@ -91,10 +115,11 @@ async function stripEncodingHeaders(res) {
   });
 }
 
-/** 保存できる返事だけを キャッシュに しまう（失敗しても アプリは止めない） */
+/** 保存できる返事だけを キャッシュに しまう（失敗しても アプリは止めない）。
+ *  key が null（しまわない ページ）のときは なにも しない。 */
 async function cacheSafely(cache, key, res) {
   try {
-    if (!res || !res.ok || res.type === 'opaque') return;
+    if (!key || !res || !res.ok || res.type === 'opaque') return;
     await cache.put(key, await stripEncodingHeaders(res));
   } catch (err) {
     console.warn('[sw] cache put skipped', key, err);
@@ -169,8 +194,9 @@ function fetchWithTimeout(request, timeoutMs) {
   ]);
 }
 
-/** キャッシュしてある アプリ本体（なければ オフライン案内）を返す */
-async function appShellFallback() {
+/** キャッシュしてある ページを返す。
+ *  ひらこうとした ページ → アプリ本体 → オフライン案内 の じゅんに さがす。 */
+async function savedPage(pageKey) {
   /* caches.match には 相対パスの「文字列」を渡す。
    *
    * cache.match(request) のように Request を渡すと、サーバーが返す
@@ -178,6 +204,7 @@ async function appShellFallback() {
    * Accept-Encoding が ちがうと 一致しない ことがある。
    * それが原因で「オフラインにすると まったく起動しない」状態になっていた。 */
   return (
+    (pageKey && (await caches.match(pageKey))) ||
     (await caches.match('./index.html')) ||
     (await caches.match('./')) ||
     // アプリ本体すら取れないとき。アプリと同じ配色の案内ページを出す
@@ -217,8 +244,9 @@ self.addEventListener('fetch', (event) => {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (BYPASS_HOSTS.includes(url.hostname)) return; // 書誌 API は素通し
 
-  // ページ遷移：ネットワーク優先。落ちたらキャッシュのアプリシェルを返す
+  // ページ遷移：ネットワーク優先。落ちたら しまってある ページを返す
   if (request.mode === 'navigate') {
+    const pageKey = pageKeyOf(url);
     event.respondWith(
       (async () => {
         // ① 先読み（navigation preload）の ぶんが 使えれば それを使う。
@@ -229,7 +257,7 @@ self.addEventListener('fetch', (event) => {
           const preload = await event.preloadResponse;
           if (preload && preload.ok) {
             const cache = await caches.open(CACHE_STATIC);
-            cacheSafely(cache, './index.html', preload);
+            cacheSafely(cache, pageKey, preload);
             return preload;
           }
         } catch (err) { /* 圏外。②へ */ }
@@ -239,15 +267,15 @@ self.addEventListener('fetch', (event) => {
           const res = await fetchWithTimeout(request, 4000);
           if (res && res.ok) {
             const cache = await caches.open(CACHE_STATIC);
-            cacheSafely(cache, './index.html', res);
+            cacheSafely(cache, pageKey, res);
             return res;
           }
           // 404 などは そのまま見せる（サーバーは生きている）
           if (res && res.status < 500) return res;
         } catch (err) { /* 圏外・時間ぎれ。③へ */ }
 
-        // ③ キャッシュしてある アプリ本体
-        return appShellFallback();
+        // ③ しまってある ページ（無ければ アプリ本体）
+        return savedPage(pageKey);
       })()
     );
     return;

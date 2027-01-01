@@ -5,7 +5,8 @@
 
 - 公開URL: <https://reading-books.giga-school.com/>（旧 <https://gigayama.github.io/Reading-Books/> から専用ドメインへ移しました）
 - 対象: 小学校（GIGA端末・タブレット・スマートフォン）
-- 保存先: 端末内の `localStorage` のみ。**外部への送信は一切行いません。**
+- 保存先: 端末内の `localStorage` のみ。**きろくを外へ送ることはありません。** 外へ出るのは、本を調べるときの ISBN（本の番号）だけです
+- [プライバシーポリシー](https://reading-books.giga-school.com/privacy.html) ／ [利用規約](https://reading-books.giga-school.com/terms.html)（ホームのいちばん下からも開けます）
 - 先生向けの使い方は [`MANUAL.md`](MANUAL.md)（専門用語なし・「うまくいかないとき」つき）
 
 ---
@@ -74,6 +75,7 @@ Service Worker がアプリ本体を端末に保存するため、**2回目以�
 - `manifest.json` … アプリ名・アイコン・表示モード・ショートカット
 - `sw.js` … オフライン用のキャッシュ
 - `offline.html` … アプリ本体すら取れないときの案内ページ
+- `privacy.html` / `terms.html` … 規約のページ。これも先に保存するので、オフラインで読めます
 - `icons/` … アイコン（192 / 512 / maskable / apple-touch-icon）
 
 アイコンの長押しで出るショートカットと、URL の `?screen=` は次の画面を直接ひらきます。
@@ -247,7 +249,7 @@ reading_record_main_v1_meta    お祝い済みの月・音の設定
 
 ### 記録は「まなびクエスト」へ送れます
 
-このアプリは**保存だけ**を行い、外部への送信は一切しません。送信するのは、
+このアプリは、きろくを**端末の中に保存するだけ**です。先生のスプレッドシートへ送るのは、
 `gamification.giga-school.com` に置かれた**学習ポータル**（`Gamification/manabi-portal/`）です。
 
 #### 専用ドメインへ移したあと、どうやってポータルへ渡しているか
@@ -256,7 +258,13 @@ reading_record_main_v1_meta    お祝い済みの月・音の設定
 別々**です。このアプリが `reading-books.giga-school.com` へ移ったことで、
 ポータルが自分の `localStorage` を読むだけでは、この記録は見えなくなりました。
 
-そこで、**読み取り専用の受け渡し口**を置いています。
+そこで、渡す道を2つ置いています。どちらも端末の中での受け渡しで、外へは送りません。
+
+**1. 控えを置く（ふだんはこちら）** … `js/records-hub-client.js` が、まだ写していない学習ログを、
+見えない `iframe`（`gamification.giga-school.com/records-hub.html`）を通して、
+同じブラウザの中のポータル用の保存場所へ写します。足すだけで、元の記録には触れません。
+
+**2. 読み取り専用の受け渡し口** … 控えが無いときに、ポータルの側から取りに来ます。
 
 | ファイル | 役割 |
 |---|---|
@@ -271,7 +279,8 @@ third-party ストレージ分割の対象にならず、`iframe` の中でも�
 - **読むだけ。書き込みも削除もしません。** 集計側の不具合でこのアプリの記録が
   壊れることが、原理的に起きない形にしてあります
 - 渡す相手は `giga-school.com` とそのサブドメインだけです
-ポータルの「きろくを おくる」を押すと、端末にたまった学習ログが
+
+ポータルの「きろくを おくる」を押したときと、ポータルを開いたとき（自動で送る設定のとき）に、端末にたまった学習ログが
 **まなびクエスト**（学習記録・ゲーミフィケーションのアプリ）へ届きます。
 
 まなびクエスト側の読書記録の手入力フォームは廃止され、**読書の記録はこのアプリだけで行います。**
@@ -304,14 +313,17 @@ third-party ストレージ分割の対象にならず、`iframe` の中でも�
 index.html                 画面の HTML（マークアップのみ。スクリプトとスタイルは持ちません）
 css/style.css              スタイル一式（@font-face・画面・印刷・ハイコントラスト）
 css/offline.css            offline.html だけで使うスタイル
+css/legal.css              privacy.html・terms.html だけで使うスタイル（画面と A4 の印刷）
 js/pwa-early.js            <head> 最上部で読む。インストールの合図を取りこぼさないため
 js/app.js                  アプリ本体（画面・操作・書誌検索・学習ログの組み立て／読み出し）
 js/offline.js              offline.html の「もういちど ためす」
 offline.html               圏外のときの案内（アプリと同じ配色・同じフォント）
+privacy.html               プライバシーポリシー（読むだけのページ。スクリプトなし）
+terms.html                 利用規約（同上）
 studyLog.js                学習ログ共通モジュール（全アプリ共通・不変。ロジック版 1.1）
 manifest.json              PWA マニフェスト
 sw.js                      Service Worker（オフライン対応）
-fonts/zen-maru-gothic/     Zen Maru Gothic woff2（700 / 900・unicode-range 分割 244本）
+fonts/zen-maru-gothic/     Zen Maru Gothic woff2（700 / 900・unicode-range 分割 244本）と、ライセンス本文 OFL.txt
 icons/                     アプリアイコン一式（192 / 512 / maskable / apple-touch / favicon / icon.svg）
 vendor/quagga.min.js       バーコード読取ライブラリ QuaggaJS 0.12.1（MIT）
 vendor/quagga.LICENSE.txt  QuaggaJS のライセンス本文
@@ -344,7 +356,9 @@ package.json               npm スクリプト（check / test / serve）と play
 | 個人情報 | **持ちません。** 氏名・出席番号・メールアドレスを入力させる箇所がありません |
 | 保存場所 | 児童の端末の `localStorage` のみ。サーバーへ送りません |
 | API キー | 使いません（openBD / Google Books / NDL はいずれも鍵なしの公開API） |
-| 外へ出る通信 | 書誌検索の3件のみ。CSP の `connect-src` でそれ以外を遮断しています |
+| 外へ出る通信 | 書誌検索の3件のみで、送るのは ISBN だけです。CSP の `connect-src` でそれ以外を遮断しています |
+| 学習ポータルへの受け渡し | 見えない `iframe`（`gamification.giga-school.com`）へ、端末の中で学習ログを写します。CSP の `frame-src` で相手を1つに絞っています |
+| 説明のページ | `privacy.html` に書いた送り先が CSP と同じかを、`npm run check`（L2）が見ています。**保存するもの・送るもの・消しかたを変えたら、`privacy.html` も同じ変更で直してください** |
 | CSP | `index.html` の `<meta http-equiv>` で宣言。`script-src 'self'` / `style-src 'self'`（インラインの script も style も無し） |
 | クリックジャッキング | `frame-ancestors` は `<meta>` では効かず、GitHub Pages はヘッダーを足せないため、<br>`js/pwa-early.js` で `window.top !== window.self` を見張ります |
 | `localStorage.clear()` | **使いません。** 自アプリの3キーだけを消します |
@@ -402,12 +416,13 @@ npm test               # 両方
 | コントラスト | 描画された文字色と、重なりを解決した地の色から計算。プレースホルダ（疑似要素）と「からっぽの表示」も含む |
 | 印刷 | 印刷シートが組み立てられ、画面用の要素が出ないか |
 | maskable | 絵が中央80%の**まる**に収まっているか（四角で見ると甘くなる） |
-| オフライン | **サーバーを本当に止めて**アプリが起動するか |
+| 規約のページ | `privacy.html` / `terms.html` が 320〜1366px・明るい配色と暗い配色で、はみ出さず・読めて・押せるか。外へ通信しないか |
+| オフライン | **サーバーを本当に止めて**アプリが起動するか。ほかのページを開いたあとでも、アプリ本体がすりかわらないか。規約のページが読めるか |
 | manifest | `id` / `scope` / `start_url` がリポジトリ名の絶対パスか |
 
 `npm run check` のほうは、LICENSE や手引きの有無・CSP・秘密情報の直書き・`localStorage.clear()`・
 `safe-area-inset`・印刷CSS・トークンのコントラスト・manifest とアイコン・`sw.js` の作法・
-`APP_VERSION` の一致・1ファイルの大きさ・初回に読む JS の量を見ます。
+`APP_VERSION` の一致・1ファイルの大きさ・初回に読む JS の量・規約のページのリンク先と送り先を見ます。
 
 ### GitHub Actions
 

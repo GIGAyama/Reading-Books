@@ -16,6 +16,10 @@
     "manifest.json",
     "sw.js",
     "offline.html",
+    "privacy.html",
+    "terms.html",
+    "css/legal.css",
+    "fonts/zen-maru-gothic/OFL.txt",
     "icons/icon-192.png",
     "icons/icon-512.png",
     "icons/icon-maskable-192.png",
@@ -117,6 +121,12 @@
   "standard": {
     "repoName": "Reading-Books",
     "sw": "static",
+    "htmlFiles": [
+      "index.html",
+      "offline.html",
+      "privacy.html",
+      "terms.html"
+    ],
     "skips": [
       {
         "id": "E_OFFLINE_HTML",

@@ -192,7 +192,7 @@ Chromebook でタブが破棄されても**確定済みのレコードが失わ�
 | 段階 | 担当 |
 |---|---|
 | 記録・保存 | 本アプリ（`study.records.v1` へ保存。外部送信はしない） |
-| 送信 | 学習ポータル（`gigayama.github.io/Gamification/manabi-portal/`） |
+| 送信 | 学習ポータル（`gamification.giga-school.com/manabi-portal/`） |
 | 受信・集計 | まなびクエスト（GAS。`STUDY_APPS` の許可リストに `reading-books` を登録済み） |
 
 受信側は届いたレコードを「学習ログ」シートに残すのに加え、**「読書記録」シートへも自動転記**し、
